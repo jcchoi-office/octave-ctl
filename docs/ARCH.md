@@ -1,9 +1,9 @@
-# octave-ctl 설계 (초안)
+# octave-ctl 설계
 
-- 상태: 초안 v0.1 (구현 전, 검토 필요)
+- 상태: v1.0 (구현과 맞춤, 2026-12-13)
 - 작성일: 2026-12-13
 - 기준 문서: `docs/PRD.md` v1.1. 이 문서와 PRD가 어긋나면 PRD가 맞다.
-- 표기: **(확인 필요)** 는 구현 첫 단계에서 실제로 돌려 보고 확정할 항목이다. 12절에 모아 두었다.
+- 구현 전에 "확인 필요"로 두었던 항목은 모두 실제로 돌려 확인했다. 결과는 12절과 `docs/DECISIONS.md` 5절에 있다.
 
 ## 1. 한눈에 보기
 
@@ -59,7 +59,8 @@ flowchart LR
 | API 라우터 | 요청 검증, DB 읽기·쓰기, 파일 전송(Range 지원) | 음원 처리를 직접 하지 않고 작업으로 넘긴다 |
 | 분리 작업자 | 대기 중인 곡을 올린 순서대로 하나씩 Demucs로 분리 | 서버 시작 때 함께 뜨는 백그라운드 작업 |
 | 변환 작업자 | 키 변환 요청을 하나씩 Rubber Band로 처리 | 분리와 따로 돈다 (아래 설명) |
-| 청소기 | 보관 기간이 지난 곡, 주인 없는 폴더, 임시 파일 삭제 | 시작할 때 한 번, 이후 1시간마다 |
+| 청소기 | 보관 기간이 지난 곡 삭제 | 시작할 때 한 번, 이후 1시간마다 |
+| 시작 복구 | 임시 파일, 주인 없는 폴더, 중단된 작업 정리 (4절의 표) | 서버가 뜰 때 한 번. 실행 중에는 `tmp/` 를 건드리지 않는다(진행 중인 작업이 쓰고 있다) |
 | 저장소 계층 | SQLite 접근과 파일 경로 규칙을 한곳에 모음 | 경로를 직접 조립하는 코드는 여기에만 둔다 |
 | 음원 도구 계층 | Demucs / Rubber Band / FFmpeg 실행, 진행률 읽기, 취소 | 인자 목록으로 실행, 셸을 거치지 않는다 |
 
@@ -175,7 +176,7 @@ MP3는 미리 들은 파일을 그대로 보낸다. FLAC과 WAV는 같은 변환
 2. DB에서 곡 기록을 지운다(변환 기록도 함께). 이 시점부터 목록·재생·내려받기에서 사라진다.
 3. `tracks/곡ID/` 를 `tmp/trash-곡ID/` 로 이름을 바꾼 뒤 지운다.
 
-2와 3 사이에 서버가 죽어도, 다음 시작 때 청소기가 `tmp/` 와 DB에 없는 곡 폴더를 지운다.
+2와 3 사이에 서버가 죽어도, 다음 시작 때 복구 단계가 `tmp/` 와 DB에 없는 곡 폴더를 지운다.
 여러 곡 삭제는 곡마다 위 순서를 반복하고, 곡별 성공·실패를 돌려준다.
 
 ## 4. 상태
@@ -312,7 +313,7 @@ CREATE TABLE renders (
 | `POST /tracks/{id}/cancel` | 대기·분리 중 취소 | 200 / 409 |
 | `POST /tracks/{id}/retry` | 실패·취소된 곡 다시 시도 | 200 / 409 |
 | `DELETE /tracks/{id}` | 한 곡 바로 삭제 | 204 / 404 |
-| `POST /tracks/delete` | 여러 곡 바로 삭제 (`{"ids": [...]}`) | 200 곡별 결과 |
+| `POST /tracks/delete` | 여러 곡 바로 삭제 (`{"ids": [...]}`) | 200 `{"results": [{"id", "deleted"}], "deleted": 개수}` |
 | `PUT /tracks/{id}/renders/{n}` | 키 n 변환 요청 (이미 있으면 그대로) | 200 완료 / 202 대기 / 409 곡이 완료 아님 / 422 범위 밖 |
 | `GET /tracks/{id}/renders/{n}` | 변환 상태 | 200 / 404 |
 | `GET /tracks/{id}/audio/source/preview` | 원곡 미리듣기 (MP3, Range) | 200 / 206 |
@@ -338,31 +339,32 @@ CREATE TABLE renders (
 | 단계 | 도구와 요지 |
 |---|---|
 | 판별 | `ffprobe` 로 음성 스트림 유무, 길이 확인. 확장자는 믿지 않는다 |
-| 분리 | `python -m demucs -n <모델> --two-stems vocals -d cpu -o <작업 폴더> <source>` → `no_vocals.wav` |
-| 키 변환 | `rubberband -3 -p <n> <입력.wav> <출력.wav>` (`-3` 은 R3 고음질 엔진, `-p` 는 반음 단위, 길이 유지) |
+| 분리 | `python -m demucs -n <모델> --two-stems vocals -d cpu -o <작업 폴더> --filename "{stem}.{ext}" <source>` → `<작업 폴더>/<모델>/no_vocals.wav` |
+| 키 변환 | `rubberband -q -3 -p <n> mr.flac <출력.wav>` (`-3` 은 R3 고음질 엔진, `-p` 는 반음 단위, 길이 유지). FLAC 을 바로 읽는다. 소리가 깨질 것 같으면 도구가 음량을 조금 낮춘다 |
 | 형식 변환 | `ffmpeg` 로 WAV ↔ FLAC, MP3(libmp3lame 320k) |
 
-- 진행률: Demucs는 표준 오류 출력의 진행 표시를 읽는다. `htdemucs_ft` 는 모델 4개를 차례로 돌리므로 전체 기준으로 환산한다. **(확인 필요)**
+- 진행률: Demucs는 표준 오류 출력의 진행 표시(`처리한 초/전체 초 [`)를 읽는다. `htdemucs_ft` 는 모델 4개를 차례로 돌려 막대가 네 번 나오므로 전체 기준으로 환산한다. 분리가 진행 막대의 92%까지, 나머지는 결과 파일 쓰기다.
 - 스레드: `TORCH_THREADS` 가 0이 아니면 `OMP_NUM_THREADS` 등으로 하위 프로세스에 넘긴다.
-- 메모리: 긴 곡에서 메모리가 부족하면 Demucs의 구간 나눔 옵션(`--segment`)으로 줄인다. **(확인 필요)**
+- 메모리: 곡 길이에 따라 늘어난다(20분 곡 최고 품질 7.3GB). 지금은 구간 나눔 옵션을 쓰지 않는다. 메모리가 작은 장비에서는 `MAX_DURATION_MIN` 을 낮춘다.
 - 취소: 하위 프로세스를 종료하고 작업 폴더를 지운다.
 
 ## 9. 컨테이너
 
 ```
-1단계 (node)     frontend 빌드 → dist/
-2단계 (python)   apt: ffmpeg, rubberband-cli
-                 pip: torch(CPU 색인), demucs, fastapi, uvicorn ...
-                 모델 2종을 빌드 중에 받아 이미지에 넣음
-                 1단계의 dist/ 복사
-                 루트가 아닌 사용자, VOLUME /data, EXPOSE 8000
-                 HEALTHCHECK → /healthz
-                 CMD uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+tools    (python:3.12-slim)  apt: ffmpeg, rubberband-cli
+                             pip: torch 2.5.1 + torchaudio 2.5.1 (CPU 색인), demucs 4.0.1
+                             모델 2종을 빌드 중에 받아 /opt/models 에 넣음
+dev      (tools 위에)        테스트 도구 추가. backend/ 를 /src 에 붙여 pytest 실행
+web      (node:22-slim)      frontend 빌드 → dist/
+runtime  (tools 위에, 기본)  pip: fastapi, uvicorn / backend/app 복사 / web 의 dist/ 를 /app/static 으로 복사
+                             루트가 아닌 사용자(app), VOLUME /data, EXPOSE 8000
+                             HEALTHCHECK → /healthz
+                             CMD uvicorn app.main:create_app --factory --host 0.0.0.0 --port $PORT --workers 1
 ```
 
-- `docker-compose.yml`: 서비스 하나, `./data:/data` 볼륨, 포트 `8000`, `.env` 읽기, `restart: unless-stopped`.
+- `docker-compose.yml`: 서비스 하나, 이름 있는 볼륨 `octave-data:/data`, 포트 `${PORT:-8000}:8000`, 설정은 `.env` 에서 읽어 넘김, `restart: unless-stopped`.
 - 실행 중에는 인터넷이 필요 없다.
-- 예상 이미지 크기 2~3GB(대부분 PyTorch와 모델). **(확인 필요)**
+- 이미지 크기 2.86GB (대부분 PyTorch와 모델).
 
 ## 10. 오류 처리
 
@@ -384,15 +386,17 @@ CREATE TABLE renders (
 - 경로 매개변수(`id`, `n`)는 형식을 검증한 뒤에만 경로로 바꾼다.
 - 컨테이너는 루트가 아닌 사용자로 돌고, 쓰기는 `/data` 에만 한다.
 
-## 12. 확인이 필요한 항목
+## 12. 구현 전에 확인이 필요했던 항목
 
-| # | 항목 | 확인 방법 |
+모두 닫았다. 측정값과 대안 검토는 `docs/DECISIONS.md` 4절·5절, 항목별 확인 결과는 `docs/VERIFY.md` 에 있다.
+
+| # | 항목 | 결과 |
 |---|---|---|
-| A1 | Python 3.12에서 Demucs와 PyTorch CPU 빌드가 설치·실행되는가 | 컨테이너 빌드 후 짧은 곡 분리 |
-| A2 | Demucs 진행 표시를 안정적으로 읽을 수 있는가. 안 되면 단계 표시("분리 중")로 대체 | 실제 출력 확인 |
-| A3 | 처리 시간이 PRD 목표(분리 5분 / 20분, 변환 30초) 안에 드는가 | 4분짜리 곡 실측 |
-| A4 | 20분짜리 곡의 메모리 사용량. 필요한 최소 메모리 | 실측 후 README에 기재 |
-| A5 | 배포판의 Rubber Band 버전이 R3 엔진(`-3`)을 지원하는가 (3.0 이상) | `rubberband --version` |
-| A6 | ±36반음에서 Rubber Band가 오류 없이 끝나는가, 길이가 유지되는가 | 합성음 테스트 |
-| A7 | 원곡과 MR의 MP3 재생 위치가 전환 시 어긋나지 않는가 | 귀로 확인, 필요하면 보정 |
-| A8 | 최종 이미지 크기 | 빌드 후 측정 |
+| A1 | Python 3.12에서 Demucs와 PyTorch CPU 빌드 | 동작. torch 2.5.1+cpu, demucs 4.0.1 |
+| A2 | Demucs 진행 표시 읽기 | 읽을 수 있음. 8절 |
+| A3 | 처리 시간 | 분리는 목표 안. 키 변환은 올리는 쪽이 느려 목표를 조정(PRD 5절) |
+| A4 | 20분짜리 곡의 메모리 | 기본 5.0GB, 최고 7.3GB |
+| A5 | Rubber Band 버전 | 3.3.0, R3 지원 |
+| A6 | ±36반음 변환 | 오류 없음, 길이 유지, 음높이 오차 1센트 이내 |
+| A7 | 원곡↔MR 전환 위치 | 어긋남 없음(10.3초 → 10.4초) |
+| A8 | 이미지 크기 | 2.86GB |
