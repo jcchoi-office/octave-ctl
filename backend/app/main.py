@@ -12,7 +12,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI
 
 from app import errors
-from app.api import renders, system, tracks
+from app.api import files, renders, system, tracks
 from app.audio.tools import AudioTools
 from app.config import Settings
 from app.context import Context
@@ -59,6 +59,7 @@ def create_app(settings: Settings | None = None, tools: Any = None,
     api.include_router(system.router)
     api.include_router(tracks.router)
     api.include_router(renders.router)
+    api.include_router(files.router)
     app.include_router(system.health_router)
     app.include_router(api)
     return app
