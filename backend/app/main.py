@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import APIRouter, FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app import errors
 from app.api import files, renders, system, tracks
@@ -66,4 +67,8 @@ def create_app(settings: Settings | None = None, tools: Any = None,
     api.include_router(files.router)
     app.include_router(system.health_router)
     app.include_router(api)
+
+    # The built screen is served by the same process. Mounted last, so /api and /healthz win.
+    if settings.static_dir is not None and settings.static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=settings.static_dir, html=True), name="screen")
     return app
