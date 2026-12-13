@@ -27,7 +27,43 @@ RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs'); g
 #   docker build --target dev -t octave-ctl:dev .
 #   docker run --rm -v "$PWD/backend:/src" octave-ctl:dev
 FROM tools AS dev
-RUN pip install "fastapi>=0.115" "uvicorn[standard]>=0.30" "python-multipart>=0.0.9" "pytest>=8" "httpx>=0.27" "ruff>=0.6"
+RUN pip install "fastapi>=0.115" "uvicorn[standard]>=0.30" "pytest>=8" "httpx>=0.27" "ruff>=0.6"
 WORKDIR /src
 ENV PYTHONPATH=/src
 CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+
+# ---- web: build the screen
+FROM node:22-slim AS web
+WORKDIR /web
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# ---- runtime: the image that is deployed (must stay the last stage: it is the default target)
+FROM tools AS runtime
+
+RUN pip install "fastapi>=0.115,<1" "uvicorn[standard]>=0.30,<1"
+
+WORKDIR /app
+COPY backend/app ./app
+COPY --from=web /web/dist ./static
+
+# Run as an ordinary user. Only /data is written to.
+RUN useradd --uid 10001 --create-home app \
+ && mkdir -p /data && chown app:app /data
+USER app
+
+ENV PYTHONPATH=/app \
+    STATIC_DIR=/app/static \
+    DATA_DIR=/data \
+    PORT=8000
+
+VOLUME /data
+EXPOSE 8000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '8000') + '/healthz', timeout=3)"
+
+# Exactly one worker: the job workers live inside the server process.
+CMD ["sh", "-c", "exec uvicorn app.main:create_app --factory --host 0.0.0.0 --port ${PORT} --workers 1"]
