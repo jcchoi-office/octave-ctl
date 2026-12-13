@@ -7,9 +7,21 @@
 - 한 사람이 자기 PC나 홈서버에서 쓰는 용도입니다. **로그인이 없으므로 인터넷에 직접 노출하지 마세요.**
 - 실행 중에는 인터넷 연결이 필요 없습니다(분리 모델이 이미지에 들어 있습니다).
 
+소개 페이지: <https://jcchoi-office.github.io/octave-ctl/>
+
 ## 빠른 시작
 
-Docker가 설치된 x86-64(인텔·AMD) 장비에서:
+Docker가 설치된 x86-64(인텔·AMD) 장비에서, 게시된 이미지를 받아 바로 실행합니다:
+
+```
+docker run -d --name octave-ctl --restart unless-stopped -p 8000:8000 -v octave-data:/data ghcr.io/jcchoi-office/octave-ctl:latest
+```
+
+이미지(약 2.9GB)를 받은 뒤 브라우저에서 <http://localhost:8000> 을 엽니다.
+멈추고 지우기: `docker rm -f octave-ctl` (올린 곡과 결과는 `octave-data` 볼륨에 남습니다). 새 버전 받기: `docker pull ghcr.io/jcchoi-office/octave-ctl:latest`
+설정은 `-e MAX_DURATION_MIN=10` 처럼 `-e` 로 넘깁니다(아래 "설정" 표).
+
+### 직접 빌드해서 실행
 
 ```
 git clone https://github.com/jcchoi-office/octave-ctl.git
@@ -112,6 +124,12 @@ SONG=/path/to/short-song.mp3 BROWSER=chrome node run.mjs
 ```
 
 로컬에서 백엔드를 직접 띄우려면 FFmpeg, Rubber Band, Demucs가 설치돼 있어야 합니다. 보통은 컨테이너로 실행하는 편이 간단합니다.
+
+### 게시
+
+- `main` 에 이미지에 들어가는 파일(`Dockerfile`, `backend/app/`, `frontend/`)이 바뀌어 푸시되면 GitHub Actions(`.github/workflows/image.yml`)가 이미지를 빌드하고, 네트워크 없이 띄워 본 뒤 `ghcr.io/jcchoi-office/octave-ctl` 에 `latest` 와 `sha-<커밋>` 태그로 올립니다. `v1.2.3` 같은 태그를 푸시하면 그 버전 태그도 붙습니다.
+- `site/` 가 바뀌면 `.github/workflows/pages.yml` 이 소개 페이지를 GitHub Pages에 올립니다. GitHub Pages는 정적 파일만 제공하므로 서비스 자체는 거기서 돌지 않습니다.
+- Actions에서는 백엔드 테스트를 돌리지 않습니다. 푸시 전에 위 명령으로 직접 돌립니다.
 
 ## 알려진 한계
 

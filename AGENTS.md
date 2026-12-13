@@ -18,6 +18,7 @@ MR을 브라우저에서 미리 듣고, 키를 반음·한음 단위로 ±36반�
 사용자는 한 명이고 로그인은 없다. GPU 없이 컨테이너 하나로 뜬다.
 
 현재 상태 (2026-12-13): 구현과 확인이 끝났다. `docs/TASKS.md` 50개 중 49개 완료.
+게시 (2026-12-13, 사용자 요청): 소개 페이지 <https://jcchoi-office.github.io/octave-ctl/> (`site/`), 공개 이미지 `ghcr.io/jcchoi-office/octave-ctl:latest`.
 남은 것은 사람이 직접 해야 하는 확인이다(`docs/DECISIONS.md` 3-1절): Firefox 재생(M-01, T-709), 분리 음질(M-02), 키 변환 음질(M-03).
 
 ## 기술 스택
@@ -155,3 +156,5 @@ cd frontend; npm install
 - PRD의 **[결정]** 항목은 사용자가 정한 것이다. 바꾸려면 사용자에게 묻는다. **[제안]** 항목은 근거가 있으면 바꾸고 기록한다.
 - 파일을 바꾸면 묻지 않고 바로 커밋해서 `origin/main`에 푸시한다. 사용자가 정한 방식이다(2026-12-13). 한 가지 변경을 한 커밋으로 묶는다.
 - `.env`, `data/`, 모델 파일, 음원 파일은 커밋하지 않는다. 저장소는 공개다.
+- 푸시하면 바로 공개된다: `Dockerfile`·`backend/app/`·`frontend/` 변경은 공개 이미지(`.github/workflows/image.yml`)로, `site/` 변경은 소개 페이지(`pages.yml`)로 나간다. 푸시 전에 테스트를 돌린다(Actions는 이미지가 뜨는지만 확인한다).
+- 실행 방법이나 수치(README의 실측값)를 바꾸면 `site/index.html` 도 같이 고친다.
