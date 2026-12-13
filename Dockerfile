@@ -22,3 +22,12 @@ RUN pip install demucs==4.0.1 soundfile
 # Bake both models into the image so the container never needs the network at run time.
 RUN python -c "from demucs.pretrained import get_model; get_model('htdemucs'); get_model('htdemucs_ft')" \
  && chmod -R a+rX /opt/models
+
+# ---- dev: tools + test dependencies. Mount backend/ at /src and run pytest.
+#   docker build --target dev -t octave-ctl:dev .
+#   docker run --rm -v "$PWD/backend:/src" octave-ctl:dev
+FROM tools AS dev
+RUN pip install "fastapi>=0.115" "uvicorn[standard]>=0.30" "python-multipart>=0.0.9" "pytest>=8" "httpx>=0.27" "ruff>=0.6"
+WORKDIR /src
+ENV PYTHONPATH=/src
+CMD ["python", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
