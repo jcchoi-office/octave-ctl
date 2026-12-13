@@ -1,40 +1,6 @@
-from datetime import UTC, datetime, timedelta
-
 import pytest
 
-from app.store.db import Database
-from app.store.paths import InvalidKey, InvalidTrackId, Paths, check_key, key_label, new_track_id
-from app.store.repo import Repo
-
-
-class FakeClock:
-    def __init__(self):
-        self.now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
-
-    def __call__(self):
-        self.now += timedelta(milliseconds=1)  # every call is later than the one before
-        return self.now
-
-    def advance(self, **kw):
-        self.now += timedelta(**kw)
-
-
-@pytest.fixture
-def paths(tmp_path):
-    p = Paths(tmp_path)
-    p.ensure()
-    return p
-
-
-@pytest.fixture
-def clock():
-    return FakeClock()
-
-
-@pytest.fixture
-def repo(paths, clock):
-    return Repo(Database(paths.db), clock)
-
+from app.store.paths import InvalidKey, InvalidTrackId, check_key, key_label, new_track_id
 
 # ---- paths
 
