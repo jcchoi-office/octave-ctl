@@ -92,3 +92,18 @@ def upload(client, data=b"AUDIO001", name="노래.mp3", quality="standard"):
 def wait_status(client, track_id, status, timeout=5.0):
     return wait_for(lambda: (t := client.get(f"/api/v1/tracks/{track_id}").json())["status"] == status and t,
                     timeout)
+
+
+def ready_track(client, data=b"AUDIO001", name="노래.mp3"):
+    """Upload a track and wait until its separation is done. Returns its id."""
+    track_id = upload(client, data, name).json()["id"]
+    wait_status(client, track_id, "ready")
+    return track_id
+
+
+def wait_render(client, track_id, n, status="ready", timeout=5.0):
+    def check():
+        r = client.get(f"/api/v1/tracks/{track_id}/renders/{n}")
+        return r.status_code == 200 and r.json()["status"] == status and r.json()
+
+    return wait_for(check, timeout)
