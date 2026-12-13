@@ -12,9 +12,11 @@ from typing import Any
 from fastapi import APIRouter, FastAPI
 
 from app import errors
-from app.api import system
+from app.api import system, tracks
+from app.audio.tools import AudioTools
 from app.config import Settings
 from app.context import Context
+from app.jobs.separation import SeparationWorker
 from app.store.db import Database
 from app.store.paths import Paths
 from app.store.recovery import recover
@@ -32,12 +34,17 @@ def create_app(settings: Settings | None = None, tools: Any = None,
         paths.ensure()
         db = Database(paths.db)
         repo = Repo(db, clock)
-        ctx = Context(settings=settings, paths=paths, db=db, repo=repo, clock=clock, tools=tools)
+        ctx = Context(settings=settings, paths=paths, db=db, repo=repo, clock=clock,
+                      tools=tools or AudioTools(settings.torch_threads))
         recover(paths, repo)
+        ctx.separation = SeparationWorker(ctx)
         app.state.ctx = ctx
+        ctx.separation.start()
         try:
             yield
         finally:
+            # Stops running jobs and kills their child processes before the server exits.
+            await ctx.separation.stop()
             db.close()
 
     app = FastAPI(title="octave-ctl", lifespan=lifespan, docs_url="/api/docs",
@@ -46,6 +53,7 @@ def create_app(settings: Settings | None = None, tools: Any = None,
 
     api = APIRouter(prefix="/api/v1")
     api.include_router(system.router)
+    api.include_router(tracks.router)
     app.include_router(system.health_router)
     app.include_router(api)
     return app

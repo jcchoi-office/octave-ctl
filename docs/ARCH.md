@@ -89,7 +89,7 @@ sequenceDiagram
   participant W as 분리 작업자
   participant T as Demucs / FFmpeg
 
-  B->>A: POST /tracks (파일, 품질)
+  B->>A: POST /tracks (파일 본문, 이름, 품질)
   A->>A: tmp/에 받으면서 크기 확인
   A->>T: ffprobe (형식, 길이)
   alt 형식·길이·크기 문제
@@ -306,7 +306,7 @@ CREATE TABLE renders (
 |---|---|---|
 | `GET /healthz` | 상태 확인 (DB 열림, 볼륨 쓰기 가능) | 200 / 503 |
 | `GET /config` | 화면에 필요한 설정 (크기·길이 제한, 보관 일수, 키 범위) | 200 |
-| `POST /tracks` | 올리기 (multipart: `file`, `quality`) | 201 곡 / 400 형식 / 413 크기·길이 / 507 공간 부족 |
+| `POST /tracks?name=&quality=` | 올리기. 파일 내용을 요청 본문에 그대로 싣는다(multipart 아님) | 201 곡 / 400 형식 / 413 크기·길이 / 507 공간 부족 |
 | `GET /tracks` | 곡 목록 (상태, 진행률, 삭제 예정 시각, 만들어 둔 키 목록) | 200 |
 | `GET /tracks/{id}` | 곡 하나 | 200 / 404 |
 | `POST /tracks/{id}/cancel` | 대기·분리 중 취소 | 200 / 409 |
@@ -320,6 +320,7 @@ CREATE TABLE renders (
 | `GET /tracks/{id}/audio/{n}/download?format=mp3\|wav\|flac` | 키 n MR 내려받기 | 200 첨부 / 404 |
 
 - `n` 은 -36 ~ +36의 정수. `0` 은 원래 키.
+- 올리기를 multipart 로 하지 않는 이유: 본문을 그대로 받으면 서버가 받는 도중에 크기를 세어 제한을 넘는 순간 끊을 수 있다. multipart 는 틀이 파일 전체를 임시 폴더에 먼저 받아 버린다.
 - 오류 응답은 `{"code": "...", "message": "사용자에게 보여줄 한국어 문장"}` 한 가지 형식으로 통일한다.
 - 진행 상황은 화면이 주기적으로 조회한다. 진행 중인 작업이 있으면 약 1초, 없으면 느리게(예: 15초) 또는 멈춘다.
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from pathlib import Path
 
 from app.audio.probe import NotAudio
@@ -14,8 +15,9 @@ class FakeTools:
         self.default_duration = 30.0
         self.fail_separation = False
         self.fail_shift = False
-        self.hold_separation: asyncio.Event | None = None  # set() to let separation finish
-        self.hold_shift: asyncio.Event | None = None
+        # Tests run in another thread than the server, so these are threading events.
+        self.hold_separation: threading.Event | None = None  # set() to let separation finish
+        self.hold_shift: threading.Event | None = None
         self.calls: list[tuple] = []
         self.active = 0
         self.max_active = 0
@@ -35,8 +37,8 @@ class FakeTools:
         try:
             if on_progress:
                 on_progress(0.5)
-            if self.hold_separation is not None:
-                await self.hold_separation.wait()
+            while self.hold_separation is not None and not self.hold_separation.is_set():
+                await asyncio.sleep(0.005)
             await asyncio.sleep(0)
             if self.fail_separation:
                 raise RuntimeError("fake separation failure")
@@ -55,8 +57,8 @@ class FakeTools:
         self.shift_active += 1
         self.max_shift_active = max(self.max_shift_active, self.shift_active)
         try:
-            if self.hold_shift is not None:
-                await self.hold_shift.wait()
+            while self.hold_shift is not None and not self.hold_shift.is_set():
+                await asyncio.sleep(0.005)
             await asyncio.sleep(0)
             if self.fail_shift:
                 raise RuntimeError("fake shift failure")

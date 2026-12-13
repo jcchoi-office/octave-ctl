@@ -9,6 +9,7 @@ from app.main import create_app
 from app.store.db import Database
 from app.store.paths import Paths
 from app.store.repo import Repo
+from tests.fakes import FakeTools
 
 HAVE_TOOLS = all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "rubberband"))
 
@@ -60,6 +61,34 @@ def settings(tmp_path):
 
 
 @pytest.fixture
-def client(settings, clock):
-    with TestClient(create_app(settings, clock=clock)) as c:
+def tools():
+    return FakeTools()
+
+
+@pytest.fixture
+def client(settings, clock, tools):
+    with TestClient(create_app(settings, tools=tools, clock=clock)) as c:
         yield c
+
+
+def wait_for(check, timeout=5.0):
+    """Poll until check() returns something truthy; fail the test if it never does."""
+    import time
+
+    deadline = time.monotonic() + timeout
+    while True:
+        value = check()
+        if value:
+            return value
+        if time.monotonic() > deadline:
+            raise AssertionError("timed out waiting for a condition")
+        time.sleep(0.01)
+
+
+def upload(client, data=b"AUDIO001", name="노래.mp3", quality="standard"):
+    return client.post("/api/v1/tracks", params={"name": name, "quality": quality}, content=data)
+
+
+def wait_status(client, track_id, status, timeout=5.0):
+    return wait_for(lambda: (t := client.get(f"/api/v1/tracks/{track_id}").json())["status"] == status and t,
+                    timeout)
