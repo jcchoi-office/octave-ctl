@@ -105,3 +105,58 @@ def test_key_changes_run_while_another_track_is_being_separated(client, tools):
     assert client.get(f"/api/v1/tracks/{busy}").json()["status"] == "separating"
     tools.hold_separation.set()
     wait_status(client, busy, "ready")
+
+
+# ---- only the latest request survives (T-403)
+
+def test_rapid_requests_keep_only_the_last_key(client, tools):
+    tid = ready_track(client)
+    tools.hold_shift = threading.Event()
+    for n in (1, 2, 3):
+        assert put(client, tid, n).status_code == 202
+    assert tools.shift_active <= 1
+    tools.hold_shift.set()
+    wait_render(client, tid, 3)
+    paths = ctx(client).paths
+    assert [(r.semitones, r.status) for r in ctx(client).repo.list_renders(tid)] == [(3, "ready")]
+    for n in (1, 2):
+        assert client.get(f"/api/v1/tracks/{tid}/renders/{n}").status_code == 404
+        assert not paths.audio(tid, n, "flac").exists() and not paths.audio(tid, n, "mp3").exists()
+    assert list(paths.tmp.iterdir()) == []
+    assert tools.max_shift_active == 1
+
+
+def test_asking_for_the_same_key_again_does_not_restart_it(client, tools):
+    tid = ready_track(client)
+    tools.hold_shift = threading.Event()
+    put(client, tid, 4)
+    wait_render(client, tid, 4, "rendering")
+    assert put(client, tid, 4).status_code == 202
+    tools.hold_shift.set()
+    wait_render(client, tid, 4)
+    assert len([c for c in tools.calls if c[0] == "shift"]) == 1
+
+
+def test_finished_keys_are_kept_when_a_new_one_is_requested(client):
+    tid = ready_track(client)
+    put(client, tid, 1)
+    wait_render(client, tid, 1)
+    put(client, tid, 2)
+    wait_render(client, tid, 2)
+    assert [r.semitones for r in ctx(client).repo.list_renders(tid)] == [1, 2]
+    assert ctx(client).paths.audio(tid, 1, "flac").exists()
+
+
+def test_other_tracks_are_not_affected(client, tools):
+    a = ready_track(client, b"AUDIO001")
+    b = ready_track(client, b"AUDIO002")
+    tools.hold_shift = threading.Event()
+    put(client, a, 5)
+    wait_render(client, a, 5, "rendering")
+    put(client, b, 6)          # waits behind a's conversion
+    put(client, b, 7)          # replaces b's +6 only
+    tools.hold_shift.set()
+    wait_render(client, a, 5)
+    wait_render(client, b, 7)
+    assert [r.semitones for r in ctx(client).repo.list_renders(a)] == [5]
+    assert [r.semitones for r in ctx(client).repo.list_renders(b)] == [7]

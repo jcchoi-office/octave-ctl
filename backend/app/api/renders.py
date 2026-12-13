@@ -38,6 +38,16 @@ async def request_render(request: Request, track_id: str, n: int):
     if existing is not None and existing.status in ("queued", "rendering"):
         return JSONResponse(render_json(existing), status_code=202)
 
+    # Only the latest request for a track survives (PRD F3): anything else that is still
+    # waiting or running for this track is stopped and forgotten.
+    for other in ctx.repo.list_renders(track_id):
+        if other.semitones == n or other.status not in ("queued", "rendering"):
+            continue
+        await ctx.rendering.cancel(track_id, other.semitones)
+        current = ctx.repo.get_render(track_id, other.semitones)
+        if current is not None and current.status in ("queued", "rendering"):  # it may have just finished
+            ctx.repo.delete_render(track_id, other.semitones)
+
     render = ctx.repo.add_render(track_id, n)
     ctx.rendering.notify()
     return JSONResponse(render_json(render), status_code=202)
