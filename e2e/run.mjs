@@ -108,12 +108,17 @@ check('만드는 중 표시', await page.getByText('키를 만드는 중입니�
 check('원곡 비교는 원래 키에서만', await page.getByRole('button', { name: '원곡', exact: true }).isDisabled())
 check('만드는 동안 내려받기 막힘', await page.getByText('키를 만든 뒤 내려받을 수 있습니다').isVisible())
 const before = await audioState(page)
+const beforeAt = Date.now()
 await page.waitForFunction(() => document.querySelector('audio')?.src.endsWith('/audio/3/preview'), null, { timeout: 60000 })
 await page.waitForFunction(() => !document.querySelector('audio').paused && document.querySelector('audio').currentTime > 0.5, null, { timeout: 10000 })
 a = await audioState(page)
 const puts = requests.filter((r) => r.startsWith('PUT '))
 check('연달아 눌러도 마지막 키 하나만 요청', puts.length === 1 && puts[0].endsWith('/renders/3'), puts.join(', '))
-check('변환 후 듣던 위치에서 이어서 재생', !a.paused && a.t >= before.t - 0.5 && a.t < before.t + 15, `전 ${before.t.toFixed(1)}s → 후 ${a.t.toFixed(1)}s`)
+// The old key keeps playing while the new one is made, so the expected position is
+// where it was plus the time that passed.
+const expected = before.t + (Date.now() - beforeAt) / 1000
+check('변환 후 듣던 위치에서 이어서 재생', !a.paused && Math.abs(a.t - expected) < 3,
+  `변환 전 ${before.t.toFixed(1)}s, ${((Date.now() - beforeAt) / 1000).toFixed(0)}초 뒤 ${a.t.toFixed(1)}s (기대 ${expected.toFixed(1)}s)`)
 check('만들어 둔 키 목록에 +3', await page.getByRole('button', { name: '+3', exact: true }).isVisible())
 await page.screenshot({ path: path.join(OUT, 'shot-2-player.png'), fullPage: true })
 
@@ -180,6 +185,19 @@ await page.getByText('아직 올린 곡이 없습니다').waitFor({ timeout: 150
 check('전체 선택 후 여러 곡 삭제(분리 중인 곡 포함)', true)
 const left = await (await fetch(`${BASE}/api/v1/tracks`)).json()
 check('서버에도 곡이 남지 않음', left.tracks.length === 0)
+
+// --- cancel and retry from the list
+await page.locator('input[type=file]').setInputFiles(SONG)
+await page.getByRole('button', { name: '취소', exact: true }).click({ timeout: 20000 })
+await page.getByText('취소됨').waitFor({ timeout: 10000 })
+check('분리 취소 버튼', true)
+await page.getByRole('button', { name: '다시 시도' }).click()
+await page.getByText(/대기 중|분리 중|완료/).first().waitFor({ timeout: 10000 })
+check('다시 시도 버튼', !(await page.getByText('취소됨').isVisible()))
+await page.getByRole('listitem').getByRole('button', { name: '삭제', exact: true }).click()
+await page.getByRole('dialog').getByRole('button', { name: '삭제' }).click()
+await page.getByText('아직 올린 곡이 없습니다').waitFor({ timeout: 15000 })
+check('진행 중인 곡 삭제', true)
 
 check('브라우저 콘솔 오류 없음', consoleErrors.filter((e) => !/400|413|404/.test(e)).length === 0, consoleErrors.slice(0, 3).join(' | '))
 await browser.close()
