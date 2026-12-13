@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>octave-ctl — 노래에서 반주만 남기고 키를 맞추는 개인용 서비스</title>
+<meta name="description" content="노래 파일에서 목소리를 빼고 반주(MR)만 남겨, 미리 듣고 키를 위아래 3옥타브까지 바꿔 내려받는 개인용 웹서비스. 컨테이너 하나로 실행합니다.">
+<meta property="og:title" content="octave-ctl">
+<meta property="og:description" content="노래에서 목소리를 빼고 반주(MR)만 남깁니다. 미리 듣고, 키를 맞춰서 내려받으세요.">
+<meta property="og:image" content="https://jcchoi-office.github.io/octave-ctl/screenshot.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23059669'/%3E%3Cpath d='M13 22V9l10-2v13' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='10.5' cy='22' r='2.8' fill='%23fff'/%3E%3Ccircle cx='20.5' cy='20' r='2.8' fill='%23fff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #faf9f6;
+    --surface: #ffffff;
+    --ink: #1c1917;
+    --muted: #6b655f;
+    --line: #e4e0d9;
+    --accent: #047857;
+    --accent-soft: #ecfdf5;
+    --warn-bg: #fff7ed;
+    --warn-line: #fdba74;
+    --warn-ink: #7c2d12;
+    --code-bg: #1c1917;
+    --code-ink: #f5f5f4;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.7 system-ui, -apple-system, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+  a { color: var(--accent); text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 0 20px; }
+
+  header { padding: 56px 0 8px; }
+  .name { font-size: 15px; font-weight: 700; letter-spacing: .02em; color: var(--accent); margin: 0 0 14px; }
+  h1 { font-size: clamp(28px, 5.4vw, 44px); line-height: 1.25; margin: 0 0 16px; letter-spacing: -.02em; }
+  .lead { font-size: 18px; color: var(--muted); margin: 0 0 28px; max-width: 40em; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn {
+    display: inline-block; padding: 11px 18px; border-radius: 10px; font-weight: 600;
+    text-decoration: none; border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:hover { filter: brightness(.96); }
+
+  figure { margin: 40px 0 0; }
+  figure img {
+    display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 14px;
+    box-shadow: 0 18px 40px -24px rgba(28, 25, 23, .35);
+  }
+  figcaption { font-size: 14px; color: var(--muted); margin-top: 10px; text-align: center; }
+
+  section { padding: 56px 0 0; }
+  h2 { font-size: 24px; line-height: 1.35; margin: 0 0 8px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+
+  .code { position: relative; background: var(--code-bg); border-radius: 12px; margin: 0 0 14px; }
+  .code pre {
+    margin: 0; padding: 18px 20px; overflow-x: auto; color: var(--code-ink);
+    font: 14px/1.7 ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+    white-space: pre;
+  }
+  .code button {
+    position: absolute; top: 10px; right: 10px; padding: 5px 12px; border-radius: 7px;
+    border: 1px solid #57534e; background: #292524; color: #e7e5e4; font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .code button:hover { background: #44403c; }
+  code { font: .92em ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace; background: #efece6; padding: 1px 6px; border-radius: 5px; }
+  .code code { background: none; padding: 0; font-size: 1em; }
+
+  ol.steps { margin: 0; padding: 0; list-style: none; counter-reset: s; display: grid; gap: 12px; }
+  ol.steps li {
+    counter-increment: s; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px 14px 58px; position: relative;
+  }
+  ol.steps li::before {
+    content: counter(s); position: absolute; left: 16px; top: 14px; width: 28px; height: 28px; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700; display: grid; place-items: center; font-size: 14px;
+  }
+  ol.steps b { display: block; }
+  ol.steps span { color: var(--muted); font-size: 15px; }
+
+  .tablewrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; min-width: 460px; font-size: 15px; }
+  th, td { text-align: left; padding: 11px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #f5f3ee; }
+  td.n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .note { font-size: 14px; color: var(--muted); margin: 10px 2px 0; }
+
+  .warn {
+    background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn-ink);
+    border-radius: 12px; padding: 16px 20px;
+  }
+  .warn h2 { font-size: 18px; margin-bottom: 6px; }
+  .warn ul { margin: 0; padding-left: 20px; }
+  .warn a { color: inherit; }
+
+  ul.plain { margin: 0; padding-left: 20px; }
+  ul.plain li { margin-bottom: 6px; }
+
+  footer { margin-top: 64px; padding: 24px 0 48px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
+  footer p { margin: 0 0 6px; }
+
+  @media (max-width: 520px) {
+    header { padding-top: 36px; }
+    .lead { font-size: 17px; }
+    .code pre { font-size: 13px; padding-top: 46px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <p class="name">octave-ctl</p>
+  <h1>노래에서 목소리를 빼고,<br>내 키에 맞춘 반주를 받으세요</h1>
+  <p class="lead">노래 파일을 올리면 반주(MR)만 남깁니다. 브라우저에서 미리 듣고, 키를 반음·한음 단위로 위아래 3옥타브까지 바꿔서 MP3 · WAV · FLAC으로 내려받습니다. 내 PC나 홈서버에서 컨테이너 하나로 돌리는 개인용 서비스입니다.</p>
+  <div class="actions">
+    <a class="btn primary" href="#run">실행하는 법</a>
+    <a class="btn" href="https://github.com/jcchoi-office/octave-ctl">GitHub 저장소</a>
+    <a class="btn" href="https://github.com/jcchoi-office/octave-ctl/pkgs/container/octave-ctl">컨테이너 이미지</a>
+  </div>
+  <figure>
+    <img src="screenshot.png" width="1100" height="969" alt="octave-ctl 화면: 파일 올리기 영역, 완료된 곡 하나가 있는 목록, 그리고 키를 3반음 올린 MR을 재생 중인 플레이어">
+    <figcaption>올린 곡의 MR을 3반음 올려서 듣는 화면</figcaption>
+  </figure>
+</header>
+
+<section>
+  <div class="warn">
+    <h2>이 페이지는 소개 페이지입니다</h2>
+    <ul>
+      <li>여기서 바로 써 볼 수는 없습니다. 목소리 분리는 서버에서 돌아가야 해서, 아래 방법으로 내 장비에 직접 띄워야 합니다.</li>
+      <li>로그인이 없습니다. 집 안 네트워크에서만 쓰고, 인터넷에 직접 열어 두지 마세요.</li>
+      <li>본인이 권리를 가진 음원이나 개인적으로 이용하는 범위에서만 사용해 주세요.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="run">
+  <h2>실행하는 법</h2>
+  <p class="sub">Docker가 설치된 인텔·AMD(x86-64) 장비에서 아래 한 줄을 실행합니다. GPU는 필요 없습니다.</p>
+  <div class="code">
+    <button type="button" data-copy="c1">복사</button>
+    <pre><code id="c1">docker run -d --name octave-ctl --restart unless-stopped -p 8000:8000 -v octave-data:/data ghcr.io/jcchoi-office/octave-ctl:latest</code></pre>
+  </div>
+  <p>이미지(약 2.9GB)를 받은 뒤 브라우저에서 <a href="http://localhost:8000">http://localhost:8000</a> 을 엽니다. 같은 공유기에 연결된 다른 기기에서는 <code>http://&lt;이 장비의 IP&gt;:8000</code> 으로 접속합니다.</p>
+  <p>이 장비에서만 접속하게 하려면 <code>-p 8000:8000</code> 을 <code>-p 127.0.0.1:8000:8000</code> 으로 바꿉니다.</p>
+  <div class="code">
+    <button type="button" data-copy="c2">복사</button>
+    <pre><code id="c2"># 멈추고 지우기 (올린 곡과 결과는 octave-data 볼륨에 남습니다)
+docker rm -f octave-ctl
+
+# 새 버전으로 바꾸기
+docker pull ghcr.io/jcchoi-office/octave-ctl:latest</code></pre>
+  </div>
+  <p class="note">직접 빌드하거나 설정을 바꾸려면 저장소의 <a href="https://github.com/jcchoi-office/octave-ctl#readme">README</a>를 보세요. 실행 중에는 인터넷 연결이 필요 없습니다. 분리 모델이 이미지 안에 들어 있습니다.</p>
+</section>
+
+<section>
+  <h2>쓰는 법</h2>
+  <p class="sub">올리고, 듣고, 키를 맞추고, 내려받습니다.</p>
+  <ol class="steps">
+    <li><b>노래 파일을 올립니다</b><span>MP3, WAV, FLAC, M4A, OGG. 200MB·20분까지. 분리 품질은 기본과 최고 중에 고릅니다.</span></li>
+    <li><b>분리가 끝나면 MR을 듣습니다</b><span>원곡과 MR을 같은 위치에서 번갈아 들으며 비교할 수 있습니다.</span></li>
+    <li><b>키를 바꿉니다</b><span>반음·한음 단위로 −36 ~ +36 반음. 서버가 그 키의 MR을 만든 뒤 듣던 위치에서 이어서 재생합니다. 빠르기는 그대로입니다.</span></li>
+    <li><b>내려받습니다</b><span>MP3(320kbps), WAV, FLAC. 미리 들은 소리와 내려받은 파일은 같은 변환 결과입니다.</span></li>
+    <li><b>지웁니다</b><span>올린 곡과 결과물은 7일 뒤 자동으로 지워지고, 그 전에 목록에서 바로 지울 수도 있습니다.</span></li>
+  </ol>
+</section>
+
+<section>
+  <h2>필요한 사양과 처리 시간</h2>
+  <p class="sub">4분짜리 곡 기준입니다. 논리 CPU 16개짜리 PC의 Docker에서 잰 값이고, 코어가 적으면 더 걸립니다.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>작업</th><th>걸리는 시간</th><th>최대 메모리</th></tr></thead>
+      <tbody>
+        <tr><td>분리, 기본 품질</td><td class="n">1분 10초</td><td class="n">1.7GB</td></tr>
+        <tr><td>분리, 최고 품질</td><td class="n">4분 15초</td><td class="n">2.6GB</td></tr>
+        <tr><td>키 내리기 (−36 ~ −1)</td><td class="n">11 ~ 18초</td><td class="n">—</td></tr>
+        <tr><td>키 올리기, 1옥타브 이내</td><td class="n">27 ~ 41초</td><td class="n">—</td></tr>
+        <tr><td>키 올리기, +36</td><td class="n">68초</td><td class="n">—</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">메모리는 곡이 길수록 더 씁니다. 20분짜리 곡을 최고 품질로 분리하면 7.3GB까지 쓰므로, 메모리가 8GB보다 적으면 <code>-e MAX_DURATION_MIN=10</code> 처럼 곡 길이 한도를 낮추세요. 키를 1옥타브 넘게 바꾸면 소리가 많이 달라집니다.</p>
+</section>
+
+<section>
+  <h2>안에 들어 있는 것</h2>
+  <ul class="plain">
+    <li>목소리 분리: <a href="https://github.com/facebookresearch/demucs">Demucs</a> (htdemucs, htdemucs_ft), CPU용 PyTorch</li>
+    <li>키 변환: <a href="https://breakfastquay.com/rubberband/">Rubber Band</a></li>
+    <li>형식 변환: <a href="https://ffmpeg.org/">FFmpeg</a></li>
+    <li>서버와 화면: FastAPI, SQLite, React</li>
+  </ul>
+  <p class="note">octave-ctl의 코드는 MIT 라이선스입니다. 이미지에는 각자의 라이선스를 따르는 프로그램이 함께 들어 있습니다(Rubber Band는 GPL, FFmpeg은 데비안 패키지 기준 GPL). 이 프로그램들은 고치지 않고 별도 프로그램으로 실행만 합니다.</p>
+</section>
+
+<footer class="wrap" style="padding-left:0;padding-right:0">
+  <p><a href="https://github.com/jcchoi-office/octave-ctl">github.com/jcchoi-office/octave-ctl</a> · MIT License</p>
+  <p>문서: <a href="https://github.com/jcchoi-office/octave-ctl/blob/main/docs/PRD.md">요구사항</a> · <a href="https://github.com/jcchoi-office/octave-ctl/blob/main/docs/ARCH.md">설계</a> · <a href="https://github.com/jcchoi-office/octave-ctl/blob/main/docs/VERIFY.md">확인 결과</a></p>
+</footer>
+
+</div>
+<script>
+  document.querySelectorAll('button[data-copy]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var text = document.getElementById(b.dataset.copy).textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        b.textContent = '복사됨';
+        setTimeout(function () { b.textContent = '복사'; }, 1500);
+      });
+    });
+  });
+</script>
+</body>
+</html>

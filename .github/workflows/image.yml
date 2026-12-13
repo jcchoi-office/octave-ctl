@@ -1,0 +1,89 @@
+# Builds the deployable image, checks that it starts, and publishes it to
+# ghcr.io/<owner>/octave-ctl. Runs when something that goes into the image changes,
+# on version tags (v1.2.3), and by hand from the Actions tab.
+name: image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - backend/app/**
+      - frontend/**
+      - .github/workflows/image.yml
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+          labels: |
+            org.opencontainers.image.title=octave-ctl
+            org.opencontainers.image.description=Vocal removal (MR) and key change web service. CPU only, runs offline.
+            org.opencontainers.image.licenses=MIT
+
+      - name: Build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: octave-ctl:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start it without a network and check it
+        run: |
+          docker run -d --name ci --network none octave-ctl:ci
+          for i in $(seq 1 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' ci)
+            [ "$status" = healthy ] && break
+            sleep 2
+          done
+          docker logs ci
+          [ "$status" = healthy ]
+          [ "$(docker exec ci id -un)" = app ]
+          docker exec ci sh -c 'ffmpeg -version | head -1; rubberband --version 2>&1 | head -1'
+          docker exec ci python -c "from demucs.pretrained import get_model; get_model('htdemucs'); get_model('htdemucs_ft'); print('models ok')"
+          docker rm -f ci
+
+      - name: Publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
