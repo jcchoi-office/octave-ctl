@@ -16,6 +16,7 @@ from app.api import files, renders, system, tracks
 from app.audio.tools import AudioTools
 from app.config import Settings
 from app.context import Context
+from app.jobs.cleanup import Cleaner
 from app.jobs.rendering import RenderWorker
 from app.jobs.separation import SeparationWorker
 from app.store.db import Database
@@ -43,10 +44,13 @@ def create_app(settings: Settings | None = None, tools: Any = None,
         app.state.ctx = ctx
         ctx.separation.start()
         ctx.rendering.start()
+        cleaner = ctx.extras["cleaner"] = Cleaner(ctx)
+        cleaner.start()
         try:
             yield
         finally:
             # Stops running jobs and kills their child processes before the server exits.
+            await cleaner.stop()
             await ctx.separation.stop()
             await ctx.rendering.stop()
             db.close()

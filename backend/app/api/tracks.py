@@ -5,8 +5,9 @@ from __future__ import annotations
 import unicodedata
 from collections import defaultdict
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 
 from app.api.serialize import track_json
@@ -14,6 +15,7 @@ from app.api.system import ctx_of
 from app.audio.probe import NotAudio
 from app.context import Context
 from app.errors import ApiError, not_found
+from app.jobs.cleanup import delete_track
 from app.store.paths import is_track_id, new_track_id
 from app.store.repo import Track
 
@@ -135,3 +137,25 @@ def retry(request: Request, track_id: str):
     ctx.repo.set_track_status(track_id, "queued", progress=0.0, only_if=("failed", "canceled"))
     ctx.separation.notify()
     return track_json(ctx, load_track(ctx, track_id))
+
+
+@router.delete("/tracks/{track_id}", status_code=204)
+async def delete_one(request: Request, track_id: str):
+    ctx = ctx_of(request)
+    if not await delete_track(ctx, track_id):
+        raise not_found("곡")
+    return Response(status_code=204)
+
+
+class DeleteMany(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=1000)
+
+
+@router.post("/tracks/delete")
+async def delete_many(request: Request, body: DeleteMany):
+    """Delete the chosen tracks right away. One missing track does not stop the others."""
+    ctx = ctx_of(request)
+    results = []
+    for track_id in dict.fromkeys(body.ids):  # each id once, in the order given
+        results.append({"id": track_id, "deleted": await delete_track(ctx, track_id)})
+    return {"results": results, "deleted": sum(r["deleted"] for r in results)}
